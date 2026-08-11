@@ -1,0 +1,313 @@
+{% extends "base.html" %}
+
+{% block title %}Steam余额刷刷乐 — 首页{% endblock %}
+
+{% block content %}
+<div class="container">
+
+    <!-- 顶部三卡片：行情摘要 / 网站状态 / 筛选与排序设置 -->
+    <div class="stats-row">
+        <!-- 卡1 行情摘要 -->
+        <div class="stat-card">
+            {% if summary.line.points %}
+            <div class="trend-head">
+                <span class="trend-caption">余额比例走势</span>
+                <span class="trend-toggle">
+                    <a class="{% if trend_days == 7 %}active{% endif %}" href="?games={{ games }}&platforms={{ platforms }}&sort={{ sort_by }}&dir={{ sort_dir }}&scheme={{ scheme }}&trend=7">周</a>
+                    <a class="{% if trend_days == 30 %}active{% endif %}" href="?games={{ games }}&platforms={{ platforms }}&sort={{ sort_by }}&dir={{ sort_dir }}&scheme={{ scheme }}&trend=30">月</a>
+                    <a class="{% if trend_days == 365 %}active{% endif %}" href="?games={{ games }}&platforms={{ platforms }}&sort={{ sort_by }}&dir={{ sort_dir }}&scheme={{ scheme }}&trend=365">年</a>
+                    <a class="{% if trend_days == 0 %}active{% endif %}" href="?games={{ games }}&platforms={{ platforms }}&sort={{ sort_by }}&dir={{ sort_dir }}&scheme={{ scheme }}&trend=0">总览</a>
+                </span>
+            </div>
+            <div class="home-chart-wrap" id="homeChart">
+                <svg viewBox="0 0 500 170" class="trend-svg home-trend {{ summary.line.color }}">
+                    <defs>
+                        <linearGradient id="homeGrad" gradientUnits="userSpaceOnUse" x1="44" y1="0" x2="484" y2="0">{{ summary.line.gstops|safe }}</linearGradient>
+                    </defs>
+                    {% for t in summary.line.y_ticks %}
+                    <line class="grid" x1="44" x2="484" y1="{{ t.y }}" y2="{{ t.y }}"/>
+                    <text x="40" y="{{ t.y + 3 }}" class="axis-label" text-anchor="end">{{ t.label }}</text>
+                    {% endfor %}
+                    {% for t in summary.line.x_ticks %}
+                    <line class="vgrid" x1="{{ t.x }}" x2="{{ t.x }}" y1="12" y2="148"/>
+                    <text x="{{ t.x }}" y="162" class="axis-label" text-anchor="middle">{{ t.label }}</text>
+                    {% endfor %}
+                    <path d="{{ summary.line.area_d }}" fill="url(#homeGrad)" opacity="0.35"/>
+                    <polyline points="{{ summary.line.line_d }}" fill="none" stroke="url(#homeGrad)" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" opacity="0.9"/>
+                    {% set lp = summary.line.points[-1] %}
+                    <circle cx="{{ lp.x }}" cy="{{ lp.y }}" r="3" fill="currentColor" stroke="#fff" stroke-width="1.2" vector-effect="non-scaling-stroke">
+                        <title>{{ lp.day }} 折扣 {{ lp.ratio }}</title>
+                    </circle>
+                </svg>
+                <div class="trend-tip" id="homeTrendTip" style="display:none"></div>
+            </div>
+            <div class="trend-legend">
+                <span class="lg-item"><i class="lg-swatch" style="background:#2e7f18"></i>极优<span class="lg-value">&lt;0.65</span></span>
+                <span class="lg-item"><i class="lg-swatch" style="background:#6b8e23"></i>优秀<span class="lg-value">0.65-0.75</span></span>
+                <span class="lg-item"><i class="lg-swatch" style="background:#c18a12"></i>一般<span class="lg-value">0.75-0.85</span></span>
+                <span class="lg-item"><i class="lg-swatch" style="background:#c82538"></i>偏高<span class="lg-value">≥0.85</span></span>
+            </div>
+            {% endif %}
+        </div>
+        <!-- 卡2 网站状态 -->
+        <div class="stat-card">
+            <div class="metric-grid">
+                <div class="metric">
+                    <div class="value">{{ total }}</div>
+                    <div class="label">追踪饰品</div>
+                </div>
+                <div class="metric">
+                    <div class="value">{{ '%.3f'|format(summary.avg_ratio) if summary.avg_ratio else '-' }}</div>
+                    <div class="label">平均折扣</div>
+                </div>
+                <div class="metric">
+                    <div class="value">{{ summary.trend7_str or '-' }}</div>
+                    <div class="label">七日趋势</div>
+                </div>
+            </div>
+            {% if summary.best_item %}
+            <a class="best-pick" href="/item/{{ summary.best_item.id }}" title="查看详情">
+                <span class="bp-label">当前最优折扣</span>
+                <span class="bp-name">{{ summary.best_item.name }}</span>
+                <span class="bp-value {{ 'excellent' if summary.best_ratio and summary.best_ratio < 0.65 else ('good' if summary.best_ratio and summary.best_ratio < 0.75 else ('normal' if summary.best_ratio and summary.best_ratio < 0.85 else 'bad')) }}">{{ '%.3f'|format(summary.best_ratio) if summary.best_ratio else '-' }}</span>
+            </a>
+            {% endif %}
+            <div class="platform-cover">
+                <span class="pc-label">平台覆盖</span>
+                {% for p in summary.platform_list %}
+                <span class="pc-item"><span class="pc-dot {{ p.key }}"></span>{{ p.name }}<span class="pc-time">{{ p.time }}</span></span>
+                {% endfor %}
+            </div>
+        </div>
+        <!-- 卡3 筛选与排序设置（2026-08-11 重排：排序/方案/平台/游戏） -->
+        <div class="stat-card">
+            <div class="filter-row">
+                <span class="filter-label">排序</span>
+                <div class="dd" id="sort-dd">
+                    <button type="button" class="dd-trigger" onclick="toggleSortMenu(event)">
+                        <span>{% if sort_by == 'ratio' and sort_dir == 'asc' %}折扣最低{% elif sort_by == 'ratio' and sort_dir == 'desc' %}折扣最高{% elif sort_by == 'volume' and sort_dir == 'desc' %}成交量最多{% elif sort_by == 'balance' and sort_dir == 'asc' %}到手余额最低{% elif sort_by == 'updated' and sort_dir == 'desc' %}最近更新{% elif sort_by == 'name' and sort_dir == 'asc' %}名称排序{% else %}折扣最低{% endif %}</span>
+                        <svg class="dd-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                    </button>
+                    <div class="dd-menu" id="sort-menu" hidden>
+                        <button type="button" class="dd-item {% if sort_by == 'ratio' and sort_dir == 'asc' %}active{% endif %}" onclick="changeSort('ratio|asc')">折扣最低</button>
+                        <button type="button" class="dd-item {% if sort_by == 'ratio' and sort_dir == 'desc' %}active{% endif %}" onclick="changeSort('ratio|desc')">折扣最高</button>
+                        <button type="button" class="dd-item {% if sort_by == 'volume' and sort_dir == 'desc' %}active{% endif %}" onclick="changeSort('volume|desc')">成交量最多</button>
+                        <button type="button" class="dd-item {% if sort_by == 'balance' and sort_dir == 'asc' %}active{% endif %}" onclick="changeSort('balance|asc')">到手余额最低</button>
+                        <button type="button" class="dd-item {% if sort_by == 'updated' and sort_dir == 'desc' %}active{% endif %}" onclick="changeSort('updated|desc')">最近更新</button>
+                        <button type="button" class="dd-item {% if sort_by == 'name' and sort_dir == 'asc' %}active{% endif %}" onclick="changeSort('name|asc')">名称排序</button>
+                    </div>
+                </div>
+            </div>
+            <div class="filter-row">
+                <span class="filter-label">方案</span>
+                <div class="platform-chips">
+                    {% for c in scheme_chips %}
+                    <a class="chip {% if c.active %}active{% endif %}" href="{{ c.href }}">{{ c.name }}</a>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="filter-row">
+                <span class="filter-label">平台</span>
+                <div class="platform-chips">
+                    {% for c in platform_chips %}
+                    {% set ico = {'uuyp': 'uuyp.png', 'buff': 'buff.png'}.get(c.key, '') %}
+                    <a class="chip {{ c.cls }} {% if c.active %}active{% endif %}" href="{{ c.href }}">{% if ico %}<img class="chip-ico" src="{{ url_for('static', filename='images/' + ico) }}" alt="">{% endif %}{{ c.name }}</a>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="filter-row">
+                <span class="filter-label">游戏</span>
+                <div class="platform-chips">
+                    {% for c in game_chips %}
+                    {% set ico = {'csgo': 'game-cs2.png', 'dota2': 'game-dota2.png', 'tf2': 'game-tf2.png'}.get(c.key, '') %}
+                    <a class="chip {{ c.cls }} {% if c.active %}active{% endif %}" href="{{ c.href }}">{% if ico %}<img class="chip-ico" src="{{ url_for('static', filename='images/' + ico) }}" alt="">{% endif %}{{ c.name }}</a>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 饰品列表 -->
+    {% if items %}
+    <div class="main-card">
+        <div class="table-wrap">
+            <table class="item-table">
+                <thead>
+                    <tr>
+                        <th class="col-name">饰品名称</th>
+                        <th style="text-align:center"><a class="th-sort {% if sort_by == 'ratio' %}active{% endif %}" href="{{ th_urls.ratio }}">余额比例{% if sort_by == 'ratio' %}<span class="sort-arrow">{{ '▲' if sort_dir == 'asc' else '▼' }}</span>{% endif %}</a></th>
+                        <th style="text-align:center"><a class="th-sort {% if sort_by == 'volume' %}active{% endif %}" href="{{ th_urls.volume }}">日成交量{% if sort_by == 'volume' %}<span class="sort-arrow">{{ '▲' if sort_dir == 'asc' else '▼' }}</span>{% endif %}</a></th>
+                        <th style="text-align:center"><a class="th-sort {% if sort_by == 'price' %}active{% endif %}" href="{{ th_urls.price }}">平台售价{% if sort_by == 'price' %}<span class="sort-arrow">{{ '▲' if sort_dir == 'asc' else '▼' }}</span>{% endif %}</a></th>
+                        <th style="text-align:center"><a class="th-sort {% if sort_by == 'steam_price' %}active{% endif %}" href="{{ th_urls.steam_price }}">Steam在售{% if sort_by == 'steam_price' %}<span class="sort-arrow">{{ '▲' if sort_dir == 'asc' else '▼' }}</span>{% endif %}</a></th>
+                        <th style="text-align:center">Steam求购</th>
+                        <th style="text-align:center"><a class="th-sort {% if sort_by == 'balance' %}active{% endif %}" href="{{ th_urls.balance }}">到手余额{% if sort_by == 'balance' %}<span class="sort-arrow">{{ '▲' if sort_dir == 'asc' else '▼' }}</span>{% endif %}</a></th>
+                        <th style="text-align:center">更新时间</th>
+                        <th style="text-align:center">交易平台</th>
+                        <th style="text-align:center">Steam市场</th>
+                    </tr>
+                </thead>
+                <tbody id="itemTableBody">
+                    {% for item in items %}
+                    {% set sp = item.prices.get('steam', {}) %}
+                    {% set up = item.get('_disp_up', {}) %}
+                    {% set best = item.get('_best_ratio', 999) %}
+                    <tr class="item-row" onclick="location.href='/item/{{ item.id }}'" style="cursor:pointer" title="查看详情">
+                        <td class="col-name" onclick="event.stopPropagation()">
+                            <div class="item-cell">
+                                {% if item.icon_url %}<img class="item-thumb" src="{{ item.icon_url }}" alt="" loading="lazy" />{% endif %}
+                                <div class="item-text">
+                                    <a href="/item/{{ item.id }}" class="item-name-link">{{ item.name }}</a>
+                                    <div class="item-sub"><span class="tag {{ item.game }}">{{ 'CS2' if item.game == 'csgo' else ('TF2' if item.game == 'tf2' else 'DOTA2') }}</span><span class="sub-hash" title="{{ item.market_hash_name }}">{{ item.market_hash_name }}</span></div>
+                                </div>
+                            </div>
+                        </td>
+                        <td style="text-align:center;font-variant-numeric:tabular-nums">
+                            {% if best < 100 %}
+                            <span class="ratio-num {% if best < 0.65 %}excellent{% elif best < 0.75 %}good{% elif best < 0.85 %}normal{% else %}bad{% endif %}">{{ '%.3f'|format(best) }}</span>
+                            {% else %}-{% endif %}
+                        </td>
+                        <td style="text-align:center;font-variant-numeric:tabular-nums">
+                            {{ sp.get('volume_24h', 0) or 0 }}
+                        </td>
+                        <td style="text-align:center;font-variant-numeric:tabular-nums">
+                            {% if up.get('optimal_price') %}¥{{ '%.2f'|format(up.optimal_price) }}{% else %}<span style="color:var(--text-muted)">-</span>{% endif %}
+                        </td>
+                        <td style="text-align:center;font-variant-numeric:tabular-nums">
+                            {% if sp.get('sell_price') %}¥{{ '%.2f'|format(sp.sell_price) }}{% else %}<span style="color:var(--text-muted)">-</span>{% endif %}
+                        </td>
+                        <td style="text-align:center;font-variant-numeric:tabular-nums">
+                            {% if sp.get('buy_price') %}¥{{ '%.2f'|format(sp.buy_price) }}{% else %}<span style="color:var(--text-muted)">-</span>{% endif %}
+                        </td>
+                        <td style="text-align:center;font-variant-numeric:tabular-nums">
+                            {% if item._steam_after %}¥{{ '%.2f'|format(item._steam_after) }}{% else %}<span style="color:var(--text-muted)">-</span>{% endif %}
+                        </td>
+                        <td style="text-align:center;font-variant-numeric:tabular-nums">
+                            {{ item.updated_at_str }}
+                        </td>
+                        <td style="text-align:center">
+                            {% if item._disp_key == 'buff' and item.buff_id %}
+                            <a class="tag platform-buff" href="https://buff.163.com/market/goods?goods_id={{ item.buff_id }}&game={% if item.game == 'tf2' %}tf2{% else %}csgo{% endif %}" target="_blank" title="BUFF 商品页" rel="noopener" onclick="event.stopPropagation()"><img class="pf-icon-img" src="{{ url_for('static', filename='images/buff.png') }}" alt="">BUFF</a>
+                            {% elif item._disp_key == 'uuyp' and item.uuyp_id %}
+                            <a class="tag platform-uuyp" href="https://www.youpin898.com/market/goods-list?listType=10&templateId={{ item.uuyp_id }}&gameId=730" target="_blank" title="悠悠 商品页" rel="noopener" onclick="event.stopPropagation()"><img class="pf-icon-img" src="{{ url_for('static', filename='images/uuyp.png') }}" alt="">悠悠</a>
+                            {% else %}<span style="color:var(--text-muted)">-</span>{% endif %}
+                        </td>
+                        <td style="text-align:center">
+                            <a class="tag platform-steam" href="https://steamcommunity.com/market/listings/{{ item.appid }}/{{ item.market_hash_name|urlencode }}" target="_blank" title="Steam 市场" rel="noopener" onclick="event.stopPropagation()"><img class="pf-icon-steam" src="{{ url_for('static', filename='images/steam-favicon.png') }}?v=20260810" alt="" />Steam</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 分页 -->
+    <div class="pagination">
+        {% if page > 1 %}
+        <a href="?page={{ page - 1 }}&games={{ games }}&platforms={{ platforms }}&sort={{ sort_by }}&dir={{ sort_dir }}&scheme={{ scheme }}&trend={{ trend_days }}" class="page-link">‹ 上一页</a>
+        {% endif %}
+        <span class="page-info">第 {{ page }} / {{ total_pages }} 页（共 {{ total }} 件饰品）</span>
+        {% if page < total_pages %}
+        <a href="?page={{ page + 1 }}&games={{ games }}&platforms={{ platforms }}&sort={{ sort_by }}&dir={{ sort_dir }}&scheme={{ scheme }}&trend={{ trend_days }}" class="page-link">下一页 ›</a>
+        {% endif %}
+    </div>
+
+    {% else %}
+    <div class="main-card">
+        <div class="empty-state">
+            <div class="icon">📊</div>
+            <p style="font-size:16px;margin-bottom:6px;color:var(--text)">数据抓取中</p>
+            <p>正在从 Steam 和第三方平台获取饰品价格数据，请稍候...</p>
+            <p style="color:var(--text-muted);font-size:12px;margin-top:8px">首次启动需要一些时间进行元数据同步，之后会持续更新价格。</p>
+            <div style="margin-top:20px"><button class="btn primary" onclick="location.reload()">刷新页面</button></div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function changeSort(value) {
+    // value 格式 "key|dir"，与表头排序共用 sort/dir 参数
+    const [key, dir] = value.split('|');
+    const url = new URL(window.location);
+    url.searchParams.set('sort', key);
+    url.searchParams.set('dir', dir);
+    url.searchParams.set('page', '1');
+    window.location = url.toString();
+}
+
+// ── 排序自定义下拉（DeepSeek 风格：胶囊触发 + 浮层面板，2026-08-11）──
+function toggleSortMenu(e) {
+    e.stopPropagation();
+    const dd = document.getElementById('sort-dd');
+    const menu = document.getElementById('sort-menu');
+    const isOpen = !menu.hidden;
+    menu.hidden = isOpen;
+    dd.classList.toggle('open', !isOpen);
+}
+document.addEventListener('click', function(e) {
+    const menu = document.getElementById('sort-menu');
+    if (menu && !menu.hidden && !e.target.closest('.dd')) {
+        menu.hidden = true;
+        document.getElementById('sort-dd').classList.remove('open');
+    }
+});
+
+// ── 首页趋势图 hover 探针（详情页插针思路：垂直参考线 + 交点圆点 + tooltip）──
+(function() {
+    const PTS = {{ summary.line.points | tojson }};
+    if (!PTS || !PTS.length) return;
+    const LAY = { TW: 500, TH: 170, TML: 44, TMR: 16, TMT: 12, TMB: 22 };
+    const svg = document.querySelector('.home-trend');
+    const tip = document.getElementById('homeTrendTip');
+    const wrap = document.getElementById('homeChart');
+    if (!svg || !tip || !wrap) return;
+    function levelColor(r) {
+        if (r < 0.65) return '#2e7f18';
+        if (r < 0.75) return '#6b8e23';
+        if (r < 0.85) return '#c18a12';
+        return '#c82538';
+    }
+    function hide() {
+        tip.style.display = 'none';
+        svg.querySelectorAll('.hover-ref').forEach(el => el.remove());
+        svg.querySelectorAll('.hover-dot').forEach(el => el.remove());
+    }
+    svg.addEventListener('mousemove', function(e) {
+        const rect = svg.getBoundingClientRect();
+        const vx = (e.clientX - rect.left) / rect.width * LAY.TW;
+        const vy = (e.clientY - rect.top) / rect.height * LAY.TH;
+        if (vx < LAY.TML || vx > LAY.TW - LAY.TMR || vy < LAY.TMT || vy > LAY.TH - LAY.TMB) { hide(); return; }
+        let bi = 0, bd = Infinity;
+        for (let i = 0; i < PTS.length; i++) {
+            const d = Math.abs(PTS[i].x - vx);
+            if (d < bd) { bd = d; bi = i; }
+        }
+        const p = PTS[bi];
+        let ref = svg.querySelector('.hover-ref');
+        if (!ref) { ref = document.createElementNS('http://www.w3.org/2000/svg', 'line'); ref.setAttribute('class', 'hover-ref'); svg.appendChild(ref); }
+        ref.setAttribute('x1', p.x); ref.setAttribute('x2', p.x);
+        ref.setAttribute('y1', LAY.TMT); ref.setAttribute('y2', LAY.TH - LAY.TMB);
+        svg.querySelectorAll('.hover-dot').forEach(el => el.remove());
+        const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        c.setAttribute('class', 'hover-dot');
+        c.setAttribute('cx', p.x); c.setAttribute('cy', p.y); c.setAttribute('r', 4);
+        c.setAttribute('fill', levelColor(p.ratio));
+        svg.appendChild(c);
+        const dd = new Date(p.t * 1000);
+        const date = dd.toLocaleDateString('zh-CN', {year: 'numeric', month: '2-digit', day: '2-digit'});
+        tip.innerHTML = '<div class="tip-date">' + date + '</div>' +
+            '<div class="tip-row"><span class="tip-dot" style="background:' + levelColor(p.ratio) + '"></span><b>最优折扣</b> ' + p.ratio.toFixed(3) + '</div>';
+        tip.style.display = 'block';
+        const wrapRect = wrap.getBoundingClientRect();
+        let tl = e.clientX - wrapRect.left + 16;
+        if (tl + tip.offsetWidth + 20 > wrapRect.width) tl = e.clientX - wrapRect.left - tip.offsetWidth - 16;
+        tip.style.left = tl + 'px';
+        tip.style.top = Math.min(e.clientY - wrapRect.top + 14, wrapRect.height - tip.offsetHeight - 8) + 'px';
+    });
+    svg.addEventListener('mouseleave', hide);
+})();
+</script>
+{% endblock %}

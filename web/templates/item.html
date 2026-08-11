@@ -1,0 +1,829 @@
+{% extends "base.html" %}
+
+{% block title %}{{ item.name }} — Steam余额刷刷乐{% endblock %}
+
+{% block content %}
+<div class="container detail-page">
+    <!-- ① 走势主卡：卡头 = 商品信息 + 返回列表，卡体 = 多平台价格走势 -->
+    <div class="chart-line-wrap" id="historyChart">
+        <div class="detail-card-head">
+            <div class="item-title">
+                {% if item.icon_url %}<img class="detail-thumb" src="{{ item.icon_url }}" alt="" />{% endif %}
+                <h1>{{ item.name }}</h1>
+                <span class="tag {{ item.game }}">{{ 'CS2' if item.game == 'csgo' else ('TF2' if item.game == 'tf2' else 'DOTA2') }}</span>
+                {% if item.quality %}<span class="tag">{{ item.quality }}</span>{% endif %}
+                {% if item.rarity %}<span class="tag">{{ item.rarity }}</span>{% endif %}
+            </div>
+            <a class="btn" href="/">返回列表</a>
+        </div>
+        {% set steam_pf = item.platforms | selectattr('key', 'equalto', 'steam') | first %}
+        {% set main_pf = item.platforms | rejectattr('key', 'equalto', 'steam') | first %}
+        {% set best = main_pf.ratio_sell if main_pf and main_pf.ratio_sell < 100 else 999 %}
+        {% if best >= 100 and main_pf and main_pf.ratio_buy < 100 %}
+            {% set best = main_pf.ratio_buy %}
+        {% endif %}
+        <div class="metric-bar">
+            <div class="metric-hero">
+                <div class="metric-hero-label">余额比例</div>
+                <div class="metric-hero-value {{ 'excellent' if best < 0.65 else ('good' if best < 0.75 else ('normal' if best < 0.85 else 'bad')) }}">
+                    {{ '%.3f'|format(best) if best < 100 else '-' }}
+                </div>
+                <div class="metric-hero-note">
+                    {% if best >= 100 %}💤 数据补齐中
+                    {% elif best < 0.65 %}🚀 极优
+                    {% elif best < 0.75 %}⭐ 优秀
+                    {% elif best < 0.85 %}👌 一般
+                    {% else %}❌ 不划算{% endif %}
+                </div>
+            </div>
+            {% if steam_pf %}
+            <div class="metric">
+                <div class="metric-label">平台售价</div>
+                <div class="metric-value">{{ '¥%.2f'|format(main_pf.sell_price) if main_pf and main_pf.sell_price else '-' }}</div>
+                <div class="metric-sub">主平台</div>
+            </div>
+            <div class="metric">
+                <div class="metric-label">Steam在售</div>
+                <div class="metric-value">{{ '¥%.2f'|format(steam_pf.sell_price) if steam_pf.sell_price else '-' }}</div>
+                <div class="metric-sub">最低在售</div>
+            </div>
+            <div class="metric">
+                <div class="metric-label">Steam 日成交量</div>
+                <div class="metric-value">{{ steam_pf.volume_24h or '-' }}</div>
+                <div class="metric-sub">24h</div>
+            </div>
+            {% endif %}
+            <!-- 更新时间：与余额比例同尺寸，指标行最右，无底色 -->
+            <div class="metric-hero metric-updated">
+                <div class="metric-hero-label">更新时间</div>
+                <div class="metric-updated-value">{{ item.updated_at_str if item.updated_at_str else '—' }}</div>
+                <div class="metric-hero-note">数据快照</div>
+            </div>
+        </div>
+        <div class="trend-toolbar">
+                <div class="trend-switch" id="trendSwitch">
+                    <button class="trend-btn active" data-pf="all">全部</button>
+                    <button class="trend-btn pf-steam" data-pf="steam">Steam</button>
+                    <button class="trend-btn pf-buff" data-pf="buff">BUFF</button>
+                    <button class="trend-btn pf-uuyp" data-pf="uuyp">悠悠</button>
+                </div>
+                <div class="trend-ctrl">
+                    <button class="trend-btn trend-mode" id="trendModeBtn" title="切换价格 / 余额比例">比例</button>
+                    <div class="trend-range" id="trendRange"></div>
+                </div>
+            </div>
+            <svg viewBox="0 0 1152 320" preserveAspectRatio="none" class="trend-svg" id="trendSvg"></svg>
+            <div class="trend-tip" id="trendTip" style="display:none"></div>
+        </div>
+        <div class="trend-empty" id="trendEmpty" style="display:none">暂无价格历史数据</div>
+
+    <!-- ③ 市场比价（平台卡片） -->
+    <div class="section">
+        <div class="pf-grid">
+            {% for p in item.platforms %}
+            <div class="pf-card {{ p.key }}">
+                <div class="pf-card-head">
+                    <img class="pf-badge-img {{ p.key }}" src="{{ url_for('static', filename='images/' + p.key + '.png') }}" alt="{{ p.name }}">
+                    <span class="pf-card-name">{{ p.name }}{% if p.key == 'steam' %}<span class="pf-bench">基准</span>{% endif %}</span>
+                    {% if p.key != 'steam' and (p.ratio_sell < 100 or p.ratio_buy < 100) %}
+                    {% set r = p.ratio_sell if p.ratio_sell < 100 else p.ratio_buy %}
+                    <span class="pf-ratio-tag {{ 'excellent' if r < 0.65 else ('good' if r < 0.75 else ('normal' if r < 0.85 else 'bad')) }}">比例 {{ '%.3f'|format(r) }}</span>
+                    {% endif %}
+                    {% if p.key == 'steam' %}
+                    <a class="btn sm pf-link" href="https://steamcommunity.com/market/listings/{{ item.appid }}/{{ item.market_hash_name|urlencode }}" target="_blank" rel="noopener">Steam市场</a>
+                    {% elif p.url %}
+                    <a class="btn sm pf-link" href="{{ p.url }}" target="_blank" rel="noopener">{{ p.name }}商品页</a>
+                    {% endif %}
+                </div>
+                <div class="pf-card-body">
+                    <div class="pf-data">
+                        <div class="pf-data-item">
+                            <span class="pf-data-label">参考价</span>
+                            <span class="pf-data-value">{{ '¥%.2f'|format(p.reference_price) if p.reference_price else '-' }}</span>
+                        </div>
+                        <div class="pf-data-item">
+                            <span class="pf-data-label">更新时间</span>
+                            <span class="pf-data-value pf-updated">{{ p.updated_at_str if p.updated_at_str else '-' }}</span>
+                        </div>
+                    </div>
+                    <div class="pf-data">
+                        <div class="pf-data-item">
+                            <span class="pf-data-label">在售价</span>
+                            <span class="pf-data-value">{{ '¥%.2f'|format(p.sell_price) if p.sell_price else '-' }}</span>
+                        </div>
+                        <div class="pf-data-item">
+                            <span class="pf-data-label">在售数</span>
+                            <span class="pf-data-value">{{ p.sell_num if p.sell_num else '-' }}</span>
+                        </div>
+                    </div>
+                    <div class="pf-data">
+                        <div class="pf-data-item">
+                            {% if p.key == 'steam' %}
+                            <span class="pf-data-label">求购价</span>
+                            <span class="pf-data-value">{{ '¥%.2f'|format(p.buy_price) if p.buy_price else '-' }}</span>
+                            {% else %}
+                            <span class="pf-data-label">近7日涨跌</span>
+                            <span class="pf-data-value">{{ '%+.1f%%'|format(p.trend7_pct) if p.trend7_pct is not none else '-' }}</span>
+                            {% endif %}
+                        </div>
+                        <div class="pf-data-item">
+                            <span class="pf-data-label">求购数</span>
+                            <span class="pf-data-value">{{ p.buy_num if p.buy_num else '-' }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- ④ 说明 -->
+    <div class="info-section">
+        <h3>什么是挂刀？</h3>
+        <p>在 <strong>BUFF / 悠悠</strong> 等第三方平台优惠价购入饰品，再到 <strong>Steam 市场</strong> 出售，以折扣获取钱包余额。本站实时追踪三平台价格，算出每件饰品的余额比例。</p>
+
+        <h3>余额比例怎么算？</h3>
+        <p><strong>余额比例</strong> = 平台买入价 ÷ Steam 到手价（到手价 = 标价扣 15% 手续费）</p>
+        <p>两种算法：粗略算法（口算用）到手价 ≈ 标价 × 0.87；标准算法（本站使用）按 Steam 阶梯手续费（平台 5% + 游戏 10%，各最低 1 元）精确计算，分毫不差。</p>
+
+        <h3>比例怎么看？</h3>
+        <p>比例越低越划算。<strong>0.65 以下</strong> 极优 / <strong>0.65~0.75</strong> 划算 / <strong>0.75~0.85</strong> 一般 / <strong>0.85 以上</strong> 偏高。</p>
+        <p class="info-note">例：平台卖 76 元，Steam 标价 100 元（到手 85 元）→ 比例 0.76，相当于 76 折拿下 100 元余额。</p>
+
+        <h3>挂单政策</h3>
+        <p>平台买入的饰品挂单出售有 <strong>7 天冷静期</strong>（适用于 <strong>CS2 / DOTA2</strong>）；其他游戏（如 <strong>TF2</strong>）不受影响，可实时交易。</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// 多平台聚合走势图：全部叠加对比 or 单平台筛选
+// 数据源 key → (颜色, 名称)。每个平台一张表（一个数据源），图例只显示平台名。
+// 每个平台 = 价格源（画折线）+ 数量源（画柱）；悠悠成交价/在售数量是两张表
+const TREND_PLATFORMS = {
+    all:   { label: '全部对比', price: ['steam_trend_d7', 'uuyp_trend_d7', 'buff_trend_sell_d365'], num: ['steam_trend_d7', 'uuyp_sell_num_d7', 'buff_trend_sell_d365'] },
+    steam: { label: 'Steam',    price: ['steam_trend_d7'], num: ['steam_trend_d7'] },
+    uuyp:  { label: '悠悠',      price: ['uuyp_trend_d7'], num: ['uuyp_sell_num_d7'] },
+    buff:  { label: 'BUFF',     price: ['buff_trend_sell_d365'], num: ['buff_trend_sell_d365'] },
+};
+// 数量源取数字段（悠悠在售数量表 price 字段即数量；Steam/BUFF 用 ratio）
+const TREND_NUM_FIELD = {
+    'steam_trend': 'ratio',
+    'steam_trend_d7': 'ratio',
+    'steam_trend_d30': 'ratio',
+    'steam_trend_d90': 'ratio',
+    'steam_trend_d180': 'ratio',
+    'uuyp_sell_num': 'price',
+    'uuyp_sell_num_d7': 'price',
+    'uuyp_sell_num_d15': 'price',
+    'uuyp_sell_num_d30': 'price',
+    'buff_trend_sell': 'ratio',
+    'buff_trend_sell_d7': 'ratio',
+    'buff_trend_sell_d30': 'ratio',
+    'buff_trend_sell_d90': 'ratio',
+    'buff_trend_sell_d180': 'ratio',
+    'buff_trend_sell_d365': 'ratio',
+};
+// 平台色统一从 CSS 变量读取（style.css :root，改一处全站生效）
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const PF_COLOR = {
+    'steam_trend': cssVar('--pf-steam'),
+    'steam_trend_d7': cssVar('--pf-steam'),
+    'steam_trend_d30': cssVar('--pf-steam'),
+    'steam_trend_d365': cssVar('--pf-steam'),
+    'steam_trend_all': cssVar('--pf-steam'),
+    'uuyp_trend': cssVar('--pf-uuyp'),
+    'uuyp_trend_d7': cssVar('--pf-uuyp'),
+    'uuyp_trend_d30': cssVar('--pf-uuyp'),
+    'uuyp_trend_d90': cssVar('--pf-uuyp'),
+    'uuyp_trend_d180': cssVar('--pf-uuyp'),
+    'uuyp_sell_num': cssVar('--pf-uuyp'),
+    'buff_trend_sell': cssVar('--pf-buff'),
+    'buff_trend_sell_d7': cssVar('--pf-buff'),
+    'buff_trend_sell_d30': cssVar('--pf-buff'),
+    'buff_trend_sell_d90': cssVar('--pf-buff'),
+    'buff_trend_sell_d180': cssVar('--pf-buff'),
+    'buff_trend_sell_d365': cssVar('--pf-buff'),
+};
+// 柱状图 = 平台色灰调版（蓝灰/橙灰/红灰），跟折线纯色区分
+const PF_BAR_COLOR = {
+    'steam_trend': cssVar('--pf-steam-bar'),
+    'steam_trend_d7': cssVar('--pf-steam-bar'),
+    'steam_trend_d30': cssVar('--pf-steam-bar'),
+    'steam_trend_d365': cssVar('--pf-steam-bar'),
+    'steam_trend_all': cssVar('--pf-steam-bar'),
+    'uuyp_trend': cssVar('--pf-uuyp-bar'),
+    'uuyp_sell_num': cssVar('--pf-uuyp-bar'),
+    'uuyp_sell_num_d7': cssVar('--pf-uuyp-bar'),
+    'uuyp_sell_num_d15': cssVar('--pf-uuyp-bar'),
+    'uuyp_sell_num_d30': cssVar('--pf-uuyp-bar'),
+    'buff_trend_sell': cssVar('--pf-buff-bar'),
+    'buff_trend_sell_d7': cssVar('--pf-buff-bar'),
+    'buff_trend_sell_d30': cssVar('--pf-buff-bar'),
+    'buff_trend_sell_d90': cssVar('--pf-buff-bar'),
+    'buff_trend_sell_d180': cssVar('--pf-buff-bar'),
+    'buff_trend_sell_d365': cssVar('--pf-buff-bar'),
+};
+const PF_NAME = {
+    'steam_trend': 'Steam',
+    'steam_trend_d7': 'Steam',
+    'steam_trend_d30': 'Steam',
+    'steam_trend_d365': 'Steam',
+    'steam_trend_all': 'Steam',
+    'uuyp_trend': '悠悠',
+    'uuyp_trend_d7': '悠悠',
+    'uuyp_trend_d30': '悠悠',
+    'uuyp_trend_d90': '悠悠',
+    'uuyp_trend_d180': '悠悠',
+    'buff_trend_sell': 'BUFF',
+    'buff_trend_sell_d7': 'BUFF',
+    'buff_trend_sell_d30': 'BUFF',
+    'buff_trend_sell_d90': 'BUFF',
+    'buff_trend_sell_d180': 'BUFF',
+    'buff_trend_sell_d365': 'BUFF',
+    'uuyp_sell_num': '悠悠',
+    'uuyp_sell_num_d7': '悠悠',
+    'uuyp_sell_num_d15': '悠悠',
+    'uuyp_sell_num_d30': '悠悠',
+};
+let trendData = {};
+let trendPf = 'all';
+let trendRange = '720';   // 'all'=总览 | 168=周 | 720=月 | 8760=年（默认月）
+let trendState = null;    // 当前渲染状态，供 hover 插针用
+let trendMode = 'price';  // 'price'=价格走势 | 'ratio'=余额比例折线（切换模式）
+let keepRange = false;    // 模式切换时保留时间轴（避免图缩放跳动，切换丝滑）
+
+// 各平台时间档位（仿 Steam：左边切换表，右边切换表内档位）
+const TREND_RANGES = {
+    steam: [{r: '168', label: '周'}, {r: '720', label: '月'}, {r: '8760', label: '年'}, {r: 'all', label: '总览'}],
+    uuyp:  [{r: '168', label: '周'}, {r: '720', label: '月'}, {r: '8760', label: '年'}, {r: 'all', label: '全部'}],
+    buff:  [{r: '168', label: '周'}, {r: '720', label: '月'}, {r: '8760', label: '年'}, {r: 'all', label: '总览'}],
+    all:   [{r: '168', label: '周'}, {r: '720', label: '月'}, {r: '8760', label: '年'}, {r: 'all', label: '总览'}],
+};
+
+function renderRangeBtns() {
+    const el = document.getElementById('trendRange');
+    if (!el) return;
+    const cfg = TREND_RANGES[trendPf] || TREND_RANGES.all;
+    el.innerHTML = '';
+    cfg.forEach(({r, label}) => {
+        const b = document.createElement('button');
+        // 档位按钮沿用平台色 class（白底彩边，跟随当前平台：all 无色用 accent）
+        const pfCls = trendPf === 'all' ? '' : ' pf-' + trendPf;
+        b.className = 'trend-btn' + pfCls + (String(r) === String(trendRange) ? ' active' : '');
+        b.dataset.r = r;
+        b.textContent = label;
+        el.appendChild(b);
+    });
+}
+
+// 悠悠按档位选数据：颗粒度不同（周1h/月4h/年8h/半年12h），不能本地过滤，直接用对应 day 数据
+// ⚠ 悠悠接口上限 180 天（实测 day=365+ 报错），「年」档取 d180（半年）即悠悠能给的最大值
+const UUYP_DAY_BY_RANGE = { '168': 7, '720': 30, '8760': 180, 'all': 180 };
+// BUFF 各档位独立数据集（周3h/月12h/季37h/半年73h/一年146h）；两年要 VIP 未解锁 → 年/全部都用一年
+const BUFF_DAY_BY_RANGE = { '168': 7, '720': 30, '8760': 365, 'all': 365 };
+// Steam 官方 4 档（2026-08-10）：周=d7、月=d30、年=d365、总览=all（全量，不丢历史）
+const STEAM_DAY_BY_RANGE = { '168': 7, '720': 30, '8760': 365, 'all': 'all' };
+
+function steamTable(range) {
+    const day = STEAM_DAY_BY_RANGE[range] || 'all';
+    return day === 'all' ? 'steam_trend_all' : 'steam_trend_d' + day;
+}
+
+function resolveSources() {
+    // 2026-08-11 修复：表内数据是合并式累积（滑动窗口每天抓，d7 表会超 7 天），
+    // 显示层必须按档位时间窗裁剪（needFilter=true → cutoff=now-range*3600），不删库
+    if (trendPf === 'steam') {
+        const table = steamTable(trendRange);
+        return { price: [table], num: [table], needFilter: true };
+    }
+    if (trendPf === 'uuyp') {
+        const day = UUYP_DAY_BY_RANGE[trendRange] || 180;
+        const numDay = day <= 7 ? 7 : 30;   // 悠悠在售数量只到 30 天
+        return { price: ['uuyp_trend_d' + day], num: ['uuyp_sell_num_d' + numDay], needFilter: true };
+    }
+    if (trendPf === 'buff') {
+        const day = BUFF_DAY_BY_RANGE[trendRange] || 365;
+        return { price: ['buff_trend_sell_d' + day], num: ['buff_trend_sell_d' + day], needFilter: true };
+    }
+    if (trendPf === 'all') {
+        // 全部对比：各平台按当前档位选对应 day 表
+        // 数量柱只显示 Steam（用户定：全部对比下其他平台数量不展示）
+        const sTable = steamTable(trendRange);
+        const uDay = UUYP_DAY_BY_RANGE[trendRange] || 180;
+        const bDay = BUFF_DAY_BY_RANGE[trendRange] || 365;
+        return {
+            price: [sTable, 'uuyp_trend_d' + uDay, 'buff_trend_sell_d' + bDay],
+            num: [sTable],
+            needFilter: true,
+        };
+    }
+    const cfg = TREND_PLATFORMS[trendPf] || TREND_PLATFORMS.all;
+    return { price: cfg.price || [], num: cfg.num || [], needFilter: true };
+}
+
+// 图表视口常量（对应 SVG viewBox 1152×320，仿 Steam 双轴布局）
+const TW = 1152, TH = 320, TML = 56, TMR = 64, TMT = 16, TMB = 34;
+// 数量柱状统一色（所有平台共用，作背景配角，不抢价格线）
+const BAR_COLOR = cssVar('--pf-steam-bar');
+
+(async function loadTrend() {
+    try {
+        const data = await apiFetch('/api/items/{{ item.id }}');
+        const hist = data.history || {};
+        trendData = {};
+        for (const key of Object.keys(hist)) {
+            if (hist[key] && hist[key].length > 0) trendData[key] = hist[key];
+        }
+        renderRangeBtns();
+        drawTrend();
+    } catch (e) {
+        showTrendEmpty('加载失败');
+    }
+})();
+
+function showTrendEmpty(msg) {
+    document.getElementById('trendEmpty').style.display = 'block';
+    document.getElementById('trendEmpty').textContent = msg || '暂无价格历史数据';
+    document.getElementById('trendSvg').style.display = 'none';
+    document.getElementById('trendTip').style.display = 'none';
+}
+
+function fmtNum(v) {
+    return v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'k' : String(Math.round(v));
+}
+function fmtDate(ts, crossYear) {
+    const d = new Date(ts * 1000);
+    const md = d.toLocaleDateString('zh-CN', {month:'2-digit', day:'2-digit'});
+    // 时间轴跨年时全部带年份，单年内不带——避免"今年的标签没年份、去年有年份"的不一致
+    return crossYear ? d.getFullYear() + '/' + md : md;
+}
+// 网格线自动步长：取 1/2/5×10^n 的"好看"刻度（范围大→步长大，范围小→精确到小数位）
+function niceStep(range, target) {
+    if (range <= 0) return 1;
+    const raw = range / target;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const norm = raw / mag;
+    const m = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
+    return m * mag;
+}
+
+// ── 余额比例折线（比例模式）──────────────────────────────
+// 比例值已存库（price_history.price_ratio，抓取时回填），前端只读不计算；
+// 层级色分段着色（低=划算绿 → 高=贵红）
+function ratioLevelColor(r) {
+    if (r < 0.65) return '#2e7f18';   // excellent
+    if (r < 0.75) return '#6b8e23';   // good
+    if (r < 0.85) return '#c18a12';   // normal
+    return '#c82538';                  // bad
+}
+// 两条比例序列合并取 min（Steam/全部档：悠悠 vs BUFF 逐时刻取低）；向前阶梯插值对齐
+function mergeMinRatio(a, b) {
+    if (!a.length) return b;
+    if (!b.length) return a;
+    const ts = [...a, ...b].map(x => x.t).sort((x, y) => x - y);
+    const out = [];
+    let ia = -1, ib = -1;
+    for (const t of ts) {
+        while (ia + 1 < a.length && a[ia + 1].t <= t) ia++;
+        while (ib + 1 < b.length && b[ib + 1].t <= t) ib++;
+        const ra = ia >= 0 ? a[ia].ratio : null;
+        const rb = ib >= 0 ? b[ib].ratio : null;
+        if (ra === null && rb === null) continue;
+        const r = ra === null ? rb : rb === null ? ra : Math.min(ra, rb);
+        out.push({ t, ratio: r });
+    }
+    return out;
+}
+// 比例数据源：悠悠/BUFF 各用自家比例；Steam 和 全部 都用总比例 min(悠悠, BUFF)
+function ratioKeys() {
+    if (trendPf === 'uuyp') {
+        return ['uuyp_trend_d' + (UUYP_DAY_BY_RANGE[trendRange] || 180)];
+    }
+    if (trendPf === 'buff') {
+        return ['buff_trend_sell_d' + (BUFF_DAY_BY_RANGE[trendRange] || 365)];
+    }
+    return [
+        'uuyp_trend_d' + (UUYP_DAY_BY_RANGE[trendRange] || 180),
+        'buff_trend_sell_d' + (BUFF_DAY_BY_RANGE[trendRange] || 365),
+    ];
+}
+function buildRatioSeriesFor(keys, cutoff) {
+    keys = keys.filter(k => trendData[k] && trendData[k].length > 0);
+    if (!keys.length) return [];
+    // 直接从 DB 读价格点的余额比例（price_ratio 已存库），不再前端算
+    const seqs = keys.map(k => trendData[k]
+        .filter(h => h.t >= cutoff && h.price_ratio > 0 && h.price_ratio < 100)
+        .map(h => ({ t: h.t, ratio: h.price_ratio })));
+    return seqs.length === 2 ? mergeMinRatio(seqs[0], seqs[1]) : (seqs[0] || []);
+}
+
+// 仿 Steam「售价中位数」图：左价格 / 右数量（或比例模式右轴换余额比例）
+// 数量柱按天聚合：小时级成交量累加成日成交量（年/总览档 Steam 用，修复日/小时混画跳变）
+function dailyAggregate(pts) {
+    const byDay = {};
+    for (const p of pts) {
+        const r = p.ratio || 0;
+        if (!(r > 0 && r !== 999)) continue;   // 跳过缺失量
+        const day = Math.floor(p.t / 86400) * 86400;
+        const cur = byDay[day];
+        if (cur) cur.ratio += r;
+        else byDay[day] = { t: day, price: p.price, ratio: r };
+    }
+    return Object.values(byDay).sort((a, b) => a.t - b.t);
+}
+
+function drawTrend() {
+    const isRatio = trendMode === 'ratio';
+    // 清理 hover 残留
+    const svgEl = document.getElementById('trendSvg');
+    svgEl.querySelectorAll('.hover-ref, .hover-dot').forEach(el => el.remove());
+    document.getElementById('trendTip').style.display = 'none';
+
+    // 收集价格源 + 数量源（悠悠按档位选数据，不本地过滤；Steam/BUFF 按时间过滤）
+    const src = resolveSources();
+    const cutoff = src.needFilter ? (trendRange === 'all' ? 0 : Date.now() / 1000 - trendRange * 3600) : 0;
+    const priceSources = src.price.filter(k => trendData[k] && trendData[k].some(h => h.t >= cutoff));
+    // 比例模式：数量柱隐藏（右轴让给比例），价格折线保留
+    const numSources = isRatio ? [] : src.num.filter(k => trendData[k] && trendData[k].some(h => h.t >= cutoff));
+    // 比例序列（比例模式才构建；价格折线照常）
+    const ratioSeries = isRatio ? buildRatioSeriesFor(ratioKeys(), cutoff) : null;
+    if (priceSources.length === 0 && numSources.length === 0 && !(ratioSeries && ratioSeries.length)) { showTrendEmpty(); return; }
+
+    svgEl.style.display = '';
+    document.getElementById('trendEmpty').style.display = 'none';
+
+    const priceData = priceSources.map(key => ({ key, pts: trendData[key].filter(h => h.t >= cutoff) }));
+    const numData = numSources.map(key => ({ key, pts: trendData[key].filter(h => h.t >= cutoff) }));
+    // 年/总览档数量柱：Steam 按天累加（小时量→日量，与远日日级统一，修复跳变；2026-08-10）
+    if (trendRange === '8760' || trendRange === 'all') {
+        numData.forEach(s => { if (s.key.startsWith('steam_trend_')) s.pts = dailyAggregate(s.pts); });
+    }
+
+    // 时间范围（跨所有源）
+    const rs = ratioSeries || [];
+    // 模式切换（价格↔比例）且比例数据范围与当前轴接近 → 保持时间轴，图不缩放（丝滑切换）
+    // 例外：比例数据范围远小于当前轴（总览档 Steam 多年）→ 收缩避免大片空白
+    const keepOk = keepRange && trendState &&
+        (!rs.length || (rs[rs.length - 1].t - rs[0].t) > (trendState.tMax - trendState.tMin) * 0.6);
+    let tMin, tMax;
+    if (keepOk) {
+        tMin = trendState.tMin;
+        tMax = trendState.tMax;
+    } else {
+        tMin = Infinity; tMax = -Infinity;
+        [...priceData, ...numData].forEach(s => {
+            tMin = Math.min(tMin, s.pts[0].t);
+            tMax = Math.max(tMax, s.pts[s.pts.length - 1].t);
+        });
+        if (rs.length) {
+            tMin = Math.min(tMin, rs[0].t);
+            tMax = Math.max(tMax, rs[rs.length - 1].t);
+        }
+        // 比例模式：比例色带是主角，时间轴收缩到比例数据覆盖范围
+        // （Steam 价格线多年把时间轴拉满时，避免左侧大片空白；价格模式不受影响）
+        if (isRatio && rs.length) {
+            const span = rs[rs.length - 1].t - rs[0].t;
+            const pad = span * 0.02;
+            tMin = rs[0].t - pad;
+            tMax = rs[rs.length - 1].t + pad;
+        }
+        if (tMax - tMin < 3600) tMax = tMin + 3600;
+    }
+
+    // 价格范围（左轴，取价格源；只统计时间轴可见范围内的点——
+    // 比例模式时间轴收缩后，全量点（如 Steam 6 年）会把可见折线压成贴底一条线）
+    let pMin = Infinity, pMax = -Infinity;
+    priceData.forEach(s => s.pts.forEach(p => {
+        if (p.price > 0 && p.t >= tMin && p.t <= tMax) {
+            pMin = Math.min(pMin, p.price);
+            pMax = Math.max(pMax, p.price);
+        }
+    }));
+    if (!isFinite(pMin)) { pMin = 0; pMax = 1; }
+    const pPad = (pMax - pMin) * 0.08 || 0.5;
+    const pLo = Math.max(0, pMin - pPad), pHi = pMax + pPad;
+
+    // 右轴范围：普通模式 = 数量；比例模式 = 余额比例（比例≈1 是临界线，强制 ≥1 可见）
+    let vMax = 0;
+    if (isRatio) {
+        ratioSeries.forEach(p => { if (p.ratio > 0) vMax = Math.max(vMax, p.ratio); });
+        vMax = Math.max(vMax, 1);
+    } else {
+        numData.forEach(s => {
+            const field = TREND_NUM_FIELD[s.key] || 'ratio';
+            s.pts.forEach(p => {
+                const r = p[field] || 0;
+                if (r > 0 && r !== 999) vMax = Math.max(vMax, r);
+            });
+        });
+    }
+    const vHi = vMax * 1.08 || 1;
+
+    const plotW = TW - TML - TMR, plotH = TH - TMT - TMB;
+    const X = t => TML + (t - tMin) / (tMax - tMin) * plotW;
+    const Yp = v => TMT + (1 - (v - pLo) / (pHi - pLo)) * plotH;
+    const Yv = v => TMT + (1 - v / vHi) * plotH;
+
+    let html = '';
+    // 垂直网格线（时间周期背景格：周=1天 / 月=1周 / 年=1月 / 总览=半年）；位置与 X 轴刻度对齐
+    const rangeHours = (tMax - tMin) / 3600;
+    const vStep = rangeHours < 400 ? 86400 : rangeHours < 4000 ? 7 * 86400 : rangeHours < 40000 ? 30 * 86400 : 180 * 86400;
+    const vTicks = [];
+    for (let tv = Math.ceil(tMin / vStep) * vStep; tv <= tMax; tv += vStep) vTicks.push(tv);
+    vTicks.forEach(tv => {
+        const vx = X(tv);
+        html += `<line class="vgrid" x1="${vx}" x2="${vx}" y1="${TMT}" y2="${TH - TMB}"/>`;
+    });
+    // 左轴（价格）网格 + 刻度：自动步长，精确到小数位（5.6 → .6 的线；56 → 十位的线）
+    const pStep = niceStep(pHi - pLo, 10);
+    const pDec = pStep < 1 ? Math.ceil(-Math.log10(pStep)) : 0;
+    for (let v = Math.ceil(pLo / pStep) * pStep; v <= pHi + 1e-9; v += pStep) {
+        if (v < pLo - 1e-9) continue;
+        const gy = Yp(v);
+        html += `<line class="grid" x1="${TML}" x2="${TW - TMR}" y1="${gy}" y2="${gy}"/>`;
+        html += `<text x="${TML - 6}" y="${gy + 3}" class="axis-label" text-anchor="end">¥${v.toFixed(pDec)}</text>`;
+    }
+    // 右轴刻度：普通 = 数量；比例模式 = 余额比例（小数，比例≈1 是临界线）
+    if (isRatio) {
+        const rStepY = niceStep(vHi, 6);
+        const rDecY = rStepY < 0.05 ? 3 : 2;
+        for (let v = 0; v <= vHi + 1e-9; v += rStepY) {
+            const gy = Yv(v);
+            html += `<text x="${TW - TMR + 6}" y="${gy + 3}" class="axis-label" text-anchor="start">${v.toFixed(rDecY)}</text>`;
+        }
+    } else {
+        const vStepY = niceStep(vHi, 6);
+        const vDecY = vStepY < 1 ? 1 : 0;
+        for (let v = 0; v <= vHi + 1e-9; v += vStepY) {
+            const gy = Yv(v);
+            html += `<text x="${TW - TMR + 6}" y="${gy + 3}" class="axis-label" text-anchor="start">${fmtNum(v)}</text>`;
+        }
+    }
+    // 轴名（贴卡片角落：左上角 / 右上角，尽量不挡数据）
+    html += `<text x="4" y="14" class="axis-label axis-name" text-anchor="start">价格</text>`;
+    html += `<text x="${TW - 4}" y="14" class="axis-label axis-name" text-anchor="end">${isRatio ? '比例' : '数量'}</text>`;
+
+    // X 轴日期刻度：标注在竖线位置（竖线多时均匀抽 ≤8 个，保证不挤）
+    // 跨年判断：时间轴首尾跨年 → 所有标签带年份（统一格式）
+    const crossYear = new Date(tMin * 1000).getFullYear() !== new Date(tMax * 1000).getFullYear();
+    const xLabelStep = Math.ceil(vTicks.length / 8);
+    vTicks.forEach((tv, i) => {
+        if (i % xLabelStep !== 0) return;
+        html += `<text x="${X(tv)}" y="${TH - 10}" class="axis-label" text-anchor="middle">${fmtDate(tv, crossYear)}</text>`;
+    });
+
+    // 数量柱状图（各数量源；点过多时降采样保性能）——比例模式隐藏
+    if (!isRatio) {
+        numData.forEach(({ key, pts }) => {
+            const n = pts.length;
+            if (n < 2) return;
+            const field = TREND_NUM_FIELD[key] || 'ratio';
+            const stepX = (X(pts[n - 1].t) - X(pts[0].t)) / (n - 1);
+            const barMax = 14;  // 所有档位统一柱宽上限（周档不再单独压细）
+            const barW = Math.max(Math.min(stepX * 0.4, barMax), 1);  // 0.4 系数，柱子稍窄避免贴边过宽
+            const barStep = Math.ceil(n / 1200);
+            for (let i = 0; i < n; i += barStep) {
+                const p = pts[i];
+                const r = p[field] || 0;
+                if (!(r > 0 && r !== 999)) continue;   // 无有效数量不画柱（只滤掉 999 死值）
+                const by = Yv(r);
+                html += `<rect class="vbar" x="${(X(p.t) - barW / 2).toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${(TH - TMB - by).toFixed(1)}" fill="${PF_BAR_COLOR[key] || BAR_COLOR}" opacity="0.25"/>`;
+            }
+        });
+    }
+    // 比例色带 + 比例折线：颜色沿 X 轴渐变，数据点之间线性插值色 → 层级切换平滑过渡
+    // 色带 = 折线以下到 X 轴的面积填充；折线 = 单条连贯线，两者共用同一个 X 轴渐变
+    if (isRatio && ratioSeries && ratioSeries.length >= 2) {
+        const baseY = TH - TMB;   // 色带底边（贴 X 轴）
+        const plotW = TW - TML - TMR;
+        const gradId = 'rbandGrad';
+        // 渐变 stop：每数据点一个 stop，相邻档位色由 SVG linearGradient 线性插值 → 平滑过渡
+        const gradStops = [];
+        for (let i = 0; i < ratioSeries.length; i++) {
+            const c = ratioLevelColor(ratioSeries[i].ratio);
+            const off = (((X(ratioSeries[i].t) - TML) / plotW) * 100);
+            gradStops.push([off, c]);
+        }
+        const stops = gradStops.map(([o, c]) => `<stop offset="${o.toFixed(2)}%" stop-color="${c}"/>`).join('');
+        html += `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${TML}" y1="0" x2="${TW - TMR}" y2="0">${stops}</linearGradient></defs>`;
+        // 面积色带：上边界跟随折线（峰尖处色带也到折线位置）
+        let d = `M ${X(ratioSeries[0].t).toFixed(1)} ${baseY.toFixed(1)} L ${X(ratioSeries[0].t).toFixed(1)} ${Yv(ratioSeries[0].ratio).toFixed(1)}`;
+        for (let i = 1; i < ratioSeries.length; i++) {
+            d += ` L ${X(ratioSeries[i].t).toFixed(1)} ${Yv(ratioSeries[i].ratio).toFixed(1)}`;
+        }
+        d += ` L ${X(ratioSeries[ratioSeries.length - 1].t).toFixed(1)} ${baseY.toFixed(1)} Z`;
+        html += `<path d="${d}" fill="url(#${gradId})" opacity="0.35"/>`;
+        // 比例折线：单条连贯 polyline，同渐变描边（细线，比价格折线 2.5 略细）
+        const line = ratioSeries.map(p => `${X(p.t).toFixed(1)},${Yv(p.ratio).toFixed(1)}`).join(' ');
+        html += `<polyline points="${line}" fill="none" stroke="url(#${gradId})" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" opacity="0.9"/>`;
+    }
+    // 价格折线（各价格源）+ 平台标注
+    priceData.forEach(({ key, pts }) => {
+        const n = pts.length;
+        if (n < 2) return;
+        const color = PF_COLOR[key];
+        const pPts = pts.map(p => `${X(p.t).toFixed(1)},${Yp(p.price).toFixed(1)}`).join(' ');
+        html += `<polyline points="${pPts}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+        const last = pts[n - 1];
+        const lx = X(last.t);
+        // 接近右缘（可能压住数量轴刻度）→ 标签翻到点左侧右对齐；否则放点右侧
+        const nearRight = lx > TW - TMR - 50;
+        let ly, tx, anchor;
+        if (nearRight) {
+            // 标签放点左侧：算文字框覆盖范围内折线的最高点，标签沉到它上方 4px（陡线自动抬更高，平线贴得近）
+            const cw = /[一-鿿]/.test(PF_NAME[key]) ? 11 : 6.5;
+            const boxL = lx - 4 - PF_NAME[key].length * cw;
+            let topY = Infinity;
+            for (let i = n - 1; i >= 0; i--) {
+                if (X(pts[i].t) < boxL - 20) break;   // 多算一个点，覆盖跨入框内的线段
+                const yy = Yp(pts[i].price);
+                if (yy < topY) topY = yy;
+            }
+            ly = Math.max(topY - 4, 14);
+            tx = lx - 4;
+            anchor = 'end';
+        } else {
+            ly = Math.max(Yp(last.price) - 5, 14);
+            tx = lx + 4;
+            anchor = 'start';
+        }
+        html += `<text x="${tx}" y="${ly}" text-anchor="${anchor}" class="line-label" fill="${color}">${PF_NAME[key]}</text>`;
+    });
+
+    svgEl.innerHTML = html;
+    trendState = { priceData, numData, ratioSeries: isRatio ? ratioSeries : null, tMin, tMax, X, Yp, Yv, pHi };
+}
+
+// ── hover 插针：垂直参考线 + tooltip（日期/价格/售出数量）──
+function initTrendHover() {
+    const svg = document.getElementById('trendSvg');
+    const tip = document.getElementById('trendTip');
+    const wrap = document.getElementById('historyChart');
+
+    function hideTip() {
+        tip.style.display = 'none';
+        svg.querySelectorAll('.hover-ref').forEach(l => l.remove());
+        svg.querySelectorAll('.hover-dot').forEach(d => d.remove());
+    }
+
+    svg.addEventListener('mousemove', function(e) {
+        if (!trendState) return;
+        const rect = svg.getBoundingClientRect();
+        const vx = (e.clientX - rect.left) / rect.width * TW;
+        const vy = (e.clientY - rect.top) / rect.height * TH;
+        if (vx < TML || vx > TW - TMR || vy < TMT || vy > TH - TMB) { hideTip(); return; }
+
+        const { priceData, numData, ratioSeries, tMin, tMax, X, Yp, Yv } = trendState;
+        const t = tMin + (vx - TML) / (TW - TML - TMR) * (tMax - tMin);
+
+        // 找最近点（采样间隔内有效）；返回 {p, idx}，idx 供算局部采样间隔
+        function nearest(pts, tt) {
+            let lo = 0, hi = pts.length - 1;
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (pts[mid].t < tt) lo = mid + 1; else hi = mid;
+            }
+            let idx = lo;
+            if (idx > 0 && Math.abs(pts[idx - 1].t - tt) < Math.abs(pts[idx].t - tt)) idx -= 1;
+            const p = pts[idx];
+            const span = pts.length > 1 ? (pts[pts.length - 1].t - pts[0].t) / (pts.length - 1) : 86400;
+            return Math.abs(p.t - tt) <= span * 1.5 ? { p, idx } : null;
+        }
+        // 该点附近的采样间隔（取两侧较小值），用于判断是否亚日粒度
+        function intervalAt(pts, idx) {
+            let d1 = Infinity, d2 = Infinity;
+            if (idx > 0) d1 = pts[idx].t - pts[idx - 1].t;
+            if (idx < pts.length - 1) d2 = pts[idx + 1].t - pts[idx].t;
+            return Math.min(d1, d2);
+        }
+
+        // 价格行（价格源）
+        const priceRows = [];
+        priceData.forEach(({ key, pts }) => {
+            const hit = nearest(pts, t);
+            const p = hit && hit.p;
+            if (p && (p.price || 0) > 0) priceRows.push({ key, t: p.t, price: p.price, interval: intervalAt(pts, hit.idx) });
+        });
+        // 数量行（数量源）
+        const numRows = [];
+        numData.forEach(({ key, pts }) => {
+            const field = TREND_NUM_FIELD[key] || 'ratio';
+            const hit = nearest(pts, t);
+            const p = hit && hit.p;
+            const r = p ? (p[field] || 0) : 0;
+            if (p && r > 0 && r !== 999) numRows.push({ key, t: p.t, num: r, interval: intervalAt(pts, hit.idx) });
+        });
+        // 比例行（比例模式叠加）：单序列，层级色
+        const ratioRows = [];
+        if (ratioSeries && ratioSeries.length) {
+            const hit = nearest(ratioSeries, t);
+            const p = hit && hit.p;
+            if (p && p.ratio > 0) ratioRows.push({ t: p.t, ratio: p.ratio, interval: intervalAt(ratioSeries, hit.idx) });
+        }
+        const all = [...priceRows, ...numRows, ...ratioRows];
+        if (all.length === 0) { hideTip(); return; }
+
+        // 垂直参考线（取第一个有效点的时间）
+        const lineX = X(all[0].t);
+        let ref = svg.querySelector('.hover-ref');
+        if (!ref) {
+            ref = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            ref.setAttribute('class', 'hover-ref');
+            svg.appendChild(ref);
+        }
+        ref.setAttribute('x1', lineX); ref.setAttribute('x2', lineX);
+        ref.setAttribute('y1', TMT); ref.setAttribute('y2', TH - TMB);
+
+        // 交点：价格行在价格轴，数量行在数量轴
+        svg.querySelectorAll('.hover-dot').forEach(d => d.remove());
+        priceRows.forEach(r => {
+            const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            c.setAttribute('class', 'hover-dot');
+            c.setAttribute('cx', X(r.t)); c.setAttribute('cy', Yp(r.price)); c.setAttribute('r', 4);
+            c.setAttribute('fill', PF_COLOR[r.key]);
+            svg.appendChild(c);
+        });
+        numRows.forEach(r => {
+            const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            c.setAttribute('class', 'hover-dot');
+            c.setAttribute('cx', X(r.t)); c.setAttribute('cy', Yv(r.num)); c.setAttribute('r', 4);
+            c.setAttribute('fill', PF_BAR_COLOR[r.key] || BAR_COLOR);
+            svg.appendChild(c);
+        });
+        ratioRows.forEach(r => {
+            const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            c.setAttribute('class', 'hover-dot');
+            c.setAttribute('cx', X(r.t)); c.setAttribute('cy', Yv(r.ratio)); c.setAttribute('r', 4);
+            c.setAttribute('fill', ratioLevelColor(r.ratio));
+            svg.appendChild(c);
+        });
+
+        // tooltip：价格行显示价格，数量行显示数量
+        // 一天内有多点（任一数据源采样间隔 < 24h）→ 日期后追加具体时间
+        const dd = new Date(all[0].t * 1000);
+        let date = dd.toLocaleDateString('zh-CN', {year:'numeric', month:'2-digit', day:'2-digit'});
+        if (all.some(r => r.interval < 86400)) {
+            date += ' ' + String(dd.getHours()).padStart(2, '0') + ':' + String(dd.getMinutes()).padStart(2, '0');
+        }
+        // 单列堆叠：每行 = 平台名 + 价格/数量 + 值，价格/数量跟平台名连在一起
+        const lines = [];
+        priceRows.forEach(r => {
+            lines.push(`<div class="tip-row"><span class="tip-dot" style="background:${PF_COLOR[r.key]}"></span><b>${PF_NAME[r.key]}</b><b>价格</b> ¥${r.price.toFixed(2)}</div>`);
+        });
+        numRows.forEach(r => {
+            lines.push(`<div class="tip-row"><span class="tip-dot" style="background:${PF_BAR_COLOR[r.key] || BAR_COLOR}"></span><b>${PF_NAME[r.key]}</b><b>数量</b> ${r.num.toLocaleString('zh-CN')}</div>`);
+        });
+        ratioRows.forEach(r => {
+            lines.push(`<div class="tip-row"><span class="tip-dot" style="background:${ratioLevelColor(r.ratio)}"></span><b>余额比例</b> ${r.ratio.toFixed(3)}</div>`);
+        });
+        tip.innerHTML = `<div class="tip-date">${date}</div>${lines.join('')}`;
+        tip.style.display = 'block';
+
+        // 定位（相对 chart 容器）
+        const wrapRect = wrap.getBoundingClientRect();
+        let tl = e.clientX - wrapRect.left + 16;
+        if (tl + tip.offsetWidth + 20 > wrapRect.width) tl = e.clientX - wrapRect.left - tip.offsetWidth - 16;
+        tip.style.left = tl + 'px';
+        tip.style.top = Math.min(e.clientY - wrapRect.top + 14, wrapRect.height - tip.offsetHeight - 8) + 'px';
+    });
+
+    svg.addEventListener('mouseleave', hideTip);
+}
+
+// 平台切换（左边切换表 → 右边档位跟着变）
+document.getElementById('trendSwitch').addEventListener('click', function(e) {
+    const btn = e.target.closest('.trend-btn');
+    if (!btn) return;
+    this.querySelectorAll('.trend-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    trendPf = btn.dataset.pf;
+    // 切平台不重置档位：保持当前 周/月/年/总览（各平台档位一致，直接沿用）
+    renderRangeBtns();
+    drawTrend();
+});
+
+// 时间档位切换（周 / 月 / 年 / 总览，仿 Steam）
+document.getElementById('trendRange').addEventListener('click', function(e) {
+    const btn = e.target.closest('.trend-btn');
+    if (!btn) return;
+    this.querySelectorAll('.trend-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    trendRange = btn.dataset.r;
+    drawTrend();
+});
+
+// 比例模式切换（价格走势 ↔ 余额比例折线）
+document.getElementById('trendModeBtn').addEventListener('click', function() {
+    trendMode = trendMode === 'ratio' ? 'price' : 'ratio';
+    this.classList.toggle('active', trendMode === 'ratio');
+    keepRange = true;   // 模式切换保留时间轴，避免图缩放跳动（档位/平台切换不受影响）
+    drawTrend();
+    keepRange = false;
+});
+
+// 初始化 hover 插针
+initTrendHover();
+</script>
+{% endblock %}

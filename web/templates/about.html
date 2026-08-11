@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}关于 — Steam余额刷刷乐{% endblock %}
+
+{% block content %}
+<div class="container about-page">
+    <div class="about-card">
+        <h1>关于 Steam余额刷刷乐</h1>
+
+        <section>
+            <h2>什么是余额刷刷乐？</h2>
+            <p>余额刷刷乐（倒余额）：在 <strong>BUFF / 悠悠</strong> 等第三方平台优惠价购入饰品，再到 <strong>Steam 市场</strong> 出售，以折扣获取余额。</p>
+            <p>整个过程基于 Steam 市场的正常交易进行，无需任何额外软件，安全可靠。</p>
+            <p>本站实时追踪 <strong>BUFF / Steam / 悠悠</strong> 三平台价格，帮你快速找到当前折扣最好的饰品。</p>
+        </section>
+
+        <section>
+            <h2>比例怎么看？</h2>
+            <p><strong>余额比例</strong> = 平台买入价 ÷ Steam 到手价（到手价 = 标价扣除 Steam 15% 手续费）</p>
+            <p>余额比例有两种算法：</p>
+            <ul>
+                <li><strong>粗略算法（口算用）</strong>：Steam 到手价 ≈ 市场标价 × 0.87，适合快速估算</li>
+                <li><strong>标准算法（本站使用）</strong>：按 Steam 阶梯手续费（平台 5% + 游戏 10%，各最低 1 元）
+                    精确计算，到手价分毫不差，比例更准</li>
+            </ul>
+            <p>一句话：<strong>比例越低，花同样的钱在 Steam 里买到的东西越多，越划算。</strong></p>
+            <ul>
+                <li><strong class="excellent-text">0.65 以下</strong> — 极优，折扣很大</li>
+                <li><strong class="good-text">0.65 ~ 0.75</strong> — 非常划算，值得入手</li>
+                <li><strong class="normal-text">0.75 ~ 0.85</strong> — 一般，略贵</li>
+                <li><strong class="bad-text">0.85 以上</strong> — 偏高，不划算</li>
+            </ul>
+            <p>例：平台卖 76 元，Steam 标价 100 元（扣手续费后到手 85 元）→ 比例 0.76，相当于 76 折拿下 100 元余额。</p>
+        </section>
+
+        <section>
+            <h2>价格怎么定</h2>
+            <ul>
+                <li><strong>平台价</strong>：取平台当前参考价（最常成交的价位），参考价缺失时用平台底价兜底</li>
+                <li><strong>Steam 到手价</strong>：Steam 标价扣除 15% 手续费后的实际到账金额</li>
+            </ul>
+            <p>为避免散户低价挂单干扰，平台底价取挂单第 3 单、Steam 取倒数第 2 低的有量价位，比例更贴近真实行情。</p>
+        </section>
+
+        <section>
+            <h2>挂单政策</h2>
+            <p>第三方平台买入的饰品，挂单出售通常有 <strong>7 天冷静期</strong>，期间无法立即转手到 Steam 卖出。</p>
+            <p>该政策适用于 <strong>CS2</strong> 和 <strong>DOTA2</strong> 两类饰品；<strong>其他游戏（如 TF2）不受影响</strong>，
+                买入即可实时交易。</p>
+            <p>目前刷余额的主流标的仍是 <strong>CS2 高流通饰品</strong>（如武器箱）：虽然需要等待冷却期，但成交量大、出手快。</p>
+        </section>
+
+        <section>
+            <h2>数据来源</h2>
+            <ul>
+                <li><strong>Steam Community Market</strong> — 买卖订单、成交量、官方价格走势</li>
+                <li><strong>BUFF</strong> — 在售列表、求购列表、参考价</li>
+                <li><strong>悠悠（UUYP）</strong> — 在售列表、参考价、成交走势</li>
+            </ul>
+            <p>数据自动轮询刷新，仅供参考，实际交易价格以各平台为准。</p>
+        </section>
+
+        <section>
+            <h2>Steam 手续费</h2>
+            <p>Steam 对每笔交易收取 <strong>15% 手续费</strong>（Steam 抽成 5% + 发行商抽成 10%，各最低 1 元）。</p>
+            <p>例：买家支付 100 元 → 卖家实际到手约 85 元</p>
+        </section>
+
+        <section>
+            <h2>开源参考</h2>
+            <p>本项目借鉴了 <a href="https://github.com/EricZhu-42/SteamTradingSiteTracker" target="_blank">SteamTradingSiteTracker</a>（已关站）的抓取方法与 Steam 手续费算法。</p>
+        </section>
+    </div>
+</div>
+{% endblock %}
